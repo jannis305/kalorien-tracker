@@ -162,8 +162,8 @@ function renderToday() {
       ${day.workouts.length ? `<ul class="list" style="margin-top:6px">${day.workouts.map((w) => `
         <li>
           <button class="tap" data-workout="${w.id}">
-            <div class="title">${esc(w.type)}</div>
-            <div class="sub">${w.minutes} min</div>
+            <div class="title">${esc(w.type === 'Cardio' && w.kind ? `Cardio · ${w.kind}` : w.type)}</div>
+            <div class="sub num">${workoutSub(w)}</div>
           </button>
           <span class="kcal">${r0(w.kcal)}</span>
         </li>`).join('')}</ul>` : ''}
@@ -244,10 +244,49 @@ function entrySheet(entryId) {
   });
 }
 
+const CARDIO = [
+  // [Art, MET, mit Pace (min/km)?]
+  ['Laufen', 9.5, true],
+  ['Laufband', 9, true],
+  ['Rad', 7.5, false],
+  ['Ergometer', 6.5, false],
+  ['Crosstrainer', 5.5, false],
+  ['Rudern', 7, false],
+  ['Gehen', 3.8, true],
+  ['Andere', 6, false],
+];
+
+/** Minuten (auch mit Nachkommastellen) als "27:16 min" bzw. "1:05 h" */
+function fmtDuration(min) {
+  const totalSec = Math.round(min * 60);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  if (h) return `${h}:${String(m).padStart(2, '0')} h`;
+  return sec ? `${m}:${String(sec).padStart(2, '0')} min` : `${m} min`;
+}
+/** Pace min/km – exakt aus Distanz + Dauer, sonst aus dem Tempo */
+function fmtPace(kmh, km, min) {
+  const exact = km > 0 && min > 0 ? (min * 60) / km : kmh ? 3600 / kmh : 0;
+  if (!exact) return '';
+  const secPerKm = Math.round(exact);
+  return `${Math.floor(secPerKm / 60)}:${String(secPerKm % 60).padStart(2, '0')} /km`;
+}
+function workoutSub(w) {
+  const parts = [fmtDuration(w.minutes)];
+  if (w.type === 'Cardio') {
+    if (w.distance) parts.push(`${de(w.distance, 2)} km`);
+    if (w.speed) parts.push(`Ø ${de(w.speed, 1)} km/h`);
+    if (w.speed && CARDIO.find((c) => c[0] === w.kind)?.[2]) parts.push(fmtPace(w.speed, w.distance, w.minutes));
+  }
+  return parts.join(' · ');
+}
+
 function workoutSheet(workoutId) {
   const day = getDay(ui.date);
   const existing = workoutId ? day.workouts.find((w) => w.id === workoutId) : null;
   let type = existing?.type || 'Push';
+  let kind = existing?.kind || 'Laufen';
   let kcalTouched = !!existing;
 
   openSheet(`
@@ -259,8 +298,18 @@ function workoutSheet(workoutId) {
       <div class="chips" id="w-types">
         ${WORKOUTS.map(([n]) => `<button class="chip ${n === type ? 'on' : ''}" data-type="${n}">${n}</button>`).join('')}
       </div>
+      <div id="cardio-box" class="stack" ${type === 'Cardio' ? '' : 'hidden'}>
+        <div class="chips">
+          ${CARDIO.map(([k]) => `<button class="chip ${k === kind ? 'on' : ''}" data-kind="${k}">${k}</button>`).join('')}
+        </div>
+        <div class="grid2">
+          <div><label for="w-dist">Distanz (km)</label><input id="w-dist" type="number" inputmode="decimal" step="0.01" value="${existing?.distance ?? ''}" placeholder="z. B. 5"></div>
+          <div><label for="w-speed">Ø Tempo (km/h)</label><input id="w-speed" type="number" inputmode="decimal" step="0.1" value="${existing?.speed ?? ''}" placeholder="z. B. 10"></div>
+        </div>
+        <p class="muted small" id="w-calc" style="margin:0">Zwei Werte von Distanz, Dauer und Tempo eingeben – der dritte wird berechnet.</p>
+      </div>
       <div class="grid2">
-        <div><label for="w-min">Dauer (min)</label><input id="w-min" type="number" inputmode="numeric" value="${existing?.minutes ?? 60}"></div>
+        <div><label for="w-min">Dauer (min)</label><input id="w-min" type="number" inputmode="decimal" value="${existing ? r1(existing.minutes) : 60}"></div>
         <div><label for="w-kcal">Verbrannt (kcal)</label><input id="w-kcal" type="number" inputmode="numeric" value="${existing ? r0(existing.kcal) : ''}"></div>
       </div>
       <p class="muted small" id="w-hint"></p>
@@ -269,25 +318,69 @@ function workoutSheet(workoutId) {
     </div>`, (s) => {
     const minEl = $('#w-min', s);
     const kcalEl = $('#w-kcal', s);
+    const distEl = $('#w-dist', s);
+    const speedEl = $('#w-speed', s);
+    const isCardio = () => type === 'Cardio';
+
     const estimate = () => {
       // Netto-Verbrauch (MET − 1), weil der Grundumsatz schon im Tagesziel steckt
-      const met = WORKOUTS.find((w) => w[0] === type)[1];
+      const met = isCardio() ? CARDIO.find((c) => c[0] === kind)[1] : WORKOUTS.find((w) => w[0] === type)[1];
       const kcal = r0((met - 1) * state.profile.weight * (num(minEl.value) / 60));
-      $('#w-hint', s).textContent = `Schätzung: ${kcal} kcal zusätzlich (MET ${met} − 1 Ruhe × ${de(state.profile.weight, 1)} kg × ${de(num(minEl.value))} min)`;
+      $('#w-hint', s).textContent = `Schätzung: ${kcal} kcal zusätzlich (MET ${met} − 1 Ruhe × ${de(state.profile.weight, 1)} kg × ${de(num(minEl.value), 1)} min)`;
       if (!kcalTouched) kcalEl.value = kcal;
     };
+
+    // Distanz / Dauer / Tempo: die zwei zuletzt bearbeiteten Felder bestimmen das dritte
+    let order = existing?.distance && existing?.minutes ? ['dist', 'min'] : [];
+    const fields = { dist: distEl, min: minEl, speed: speedEl };
+    const showCalc = () => {
+      const sp = num(speedEl.value);
+      const d = num(distEl.value), m = num(minEl.value);
+      const pace = CARDIO.find((c) => c[0] === kind)[2] && sp ? ` · Pace ${fmtPace(sp, d, m)}` : '';
+      $('#w-calc', s).textContent = d && m && sp
+        ? `${de(d, 2)} km in ${fmtDuration(m)} · Ø ${de(sp, 1)} km/h${pace}`
+        : 'Zwei Werte von Distanz, Dauer und Tempo eingeben – der dritte wird berechnet.';
+    };
+    const solve = (changed) => {
+      if (!isCardio()) return;
+      order = [changed, ...order.filter((f) => f !== changed)].slice(0, 2);
+      const target = ['dist', 'min', 'speed'].find((f) => !order.includes(f));
+      const d = num(distEl.value), m = num(minEl.value), sp = num(speedEl.value);
+      if (order.length === 2) {
+        if (target === 'speed' && d > 0 && m > 0) speedEl.value = r1(d / (m / 60));
+        if (target === 'min' && d > 0 && sp > 0) minEl.value = r1((d / sp) * 60);
+        if (target === 'dist' && m > 0 && sp > 0) distEl.value = Math.round(sp * (m / 60) * 100) / 100;
+      }
+      showCalc();
+    };
+    Object.entries(fields).forEach(([f, el]) => el.addEventListener('input', () => { solve(f); estimate(); }));
+
     $$('[data-type]', s).forEach((b) => (b.onclick = () => {
       type = b.dataset.type;
       $$('[data-type]', s).forEach((x) => x.classList.toggle('on', x === b));
+      $('#cardio-box', s).hidden = !isCardio();
       kcalTouched = false;
       estimate();
     }));
-    minEl.oninput = estimate;
+    $$('[data-kind]', s).forEach((b) => (b.onclick = () => {
+      kind = b.dataset.kind;
+      $$('[data-kind]', s).forEach((x) => x.classList.toggle('on', x === b));
+      kcalTouched = false;
+      estimate();
+      showCalc();
+    }));
     kcalEl.oninput = () => (kcalTouched = true);
     estimate();
+    if (isCardio()) showCalc();
 
     $('#w-save', s).onclick = () => {
       const w = { type, minutes: num(minEl.value), kcal: num(kcalEl.value) };
+      if (isCardio()) {
+        Object.assign(w, { kind, distance: num(distEl.value) || null, speed: num(speedEl.value) || null });
+        if (w.distance && w.minutes && !w.speed) w.speed = r1(w.distance / (w.minutes / 60));
+      } else {
+        Object.assign(w, { kind: null, distance: null, speed: null });
+      }
       if (existing) Object.assign(existing, w);
       else day.workouts.push({ id: uid(), ...w });
       save();
@@ -724,6 +817,48 @@ function nutritionSection(range) {
     </div>`;
 }
 
+/* ---------- Cardio-Statistik ---------- */
+
+function cardioSection(range) {
+  const today = dayKey();
+  const from = shiftKey(today, -(range - 1));
+  const sessions = Object.entries(state.log)
+    .filter(([k]) => k >= from && k <= today)
+    .flatMap(([k, d]) => d.workouts.filter((w) => w.type === 'Cardio').map((w) => ({ ...w, date: k })));
+  if (!sessions.length) return '';
+
+  const groups = {};
+  for (const w of sessions) (groups[w.kind || 'Andere'] ||= []).push(w);
+  const rows = Object.entries(groups).sort((a, b) => b[1].length - a[1].length).map(([kind, list]) => {
+    const withDist = list.filter((w) => w.distance && w.minutes);
+    const km = withDist.reduce((s, w) => s + w.distance, 0);
+    const h = withDist.reduce((s, w) => s + w.minutes, 0) / 60;
+    const speed = h ? km / h : 0;
+    const best = withDist.reduce((b, w) => Math.max(b, w.distance / (w.minutes / 60)), 0);
+    const longest = withDist.reduce((b, w) => Math.max(b, w.distance), 0);
+    const mins = list.reduce((s, w) => s + w.minutes, 0);
+    const pace = CARDIO.find((c) => c[0] === kind)?.[2];
+    return `
+      <li style="display:block">
+        <div class="row between"><b>${esc(kind)}</b><span class="muted small">${list.length}× · ${fmtDuration(mins)}</span></div>
+        ${withDist.length ? `
+        <div class="stats" style="margin-top:8px">
+          <div><b>${de(km, 1)}</b><span>km gesamt</span></div>
+          <div><b>${de(speed, 1)}</b><span>Ø km/h${pace ? ` · ${fmtPace(speed, km, h * 60)}` : ''}</span></div>
+          <div><b>${de(best, 1)}</b><span>beste km/h</span></div>
+        </div>
+        <p class="small muted" style="margin:6px 0 0">Längste Einheit ${de(longest, 2)} km · Ø ${de(km / withDist.length, 2)} km pro Einheit</p>` : '<p class="small muted" style="margin:6px 0 0">Keine Distanz eingetragen.</p>'}
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="card">
+      <h3>Cardio</h3>
+      <ul class="list">${rows}</ul>
+      <p class="small muted" style="margin-top:8px">Ø km/h = Gesamtdistanz ÷ Gesamtzeit der Einheiten mit Distanz (inkl. heute).</p>
+    </div>`;
+}
+
 function renderWeight() {
   const today = dayKey();
   const todayEntry = state.weights.find((w) => w.date === today);
@@ -743,6 +878,7 @@ function renderWeight() {
     </div>
 
     ${nutritionSection(ui.weightRange)}
+    ${cardioSection(ui.weightRange)}
 
     <h3 style="margin:20px 0 8px">Gewicht</h3>
     <div class="card">

@@ -40,9 +40,11 @@ Das Update erscheint dann nach ein- bis zweimal Öffnen der App.
   - *Suche:* Open Food Facts
   - *Scannen:* Barcode per Kamera
   - *Neu:* eigene Lebensmittel, z. B. Shakes oder Rezepte
+- **Cardio-Training:** Art wählen und zwei von Distanz, Dauer, Ø Tempo eingeben, der dritte Wert wird berechnet.
 - **Stats:** für 7/30/90 Tage oder 1 Jahr
   - *Protein:* an wie vielen Tagen das Ziel erreicht wurde, Ø pro Tag, Tage in Folge, Balkendiagramm
   - *Kalorien:* Ø kcal pro Tag, Abweichung zum Ziel, Tage im Ziel (±10 %), Ø Makros
+  - *Cardio:* je Art (Laufen, Rad, …) Anzahl, Gesamt-km, Ø km/h (bei Laufen/Gehen auch Pace), bestes Tempo, längste Einheit
   - *Gewicht:* tägliches Wiegen, Diagramm mit 7-Tage-Schnitt, kg pro Woche
   - Gezählt werden nur abgeschlossene Tage mit Einträgen (ohne heute), gemessen an den aktuellen Zielen.
 - **Profil:** Ziel-Rechner (Mifflin-St Jeor), Ziele anpassen, Backup herunterladen/wiederherstellen.
