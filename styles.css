@@ -232,6 +232,13 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .chart .avg { fill: none; stroke: var(--protein); stroke-width: 2; stroke-dasharray: 4 4; }
 .chart .dot { fill: var(--accent); }
 
+.bars { width: 100%; height: auto; display: block; margin: 8px 0 4px; }
+.bars .grid { stroke: var(--line); stroke-width: 1; }
+.bars .goal { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.6; }
+.bars .axis { fill: var(--muted); font-size: 11px; }
+.hitbar { height: 8px; border-radius: 4px; background: var(--card-2); overflow: hidden; }
+.hitbar > i { display: block; height: 100%; background: var(--protein); border-radius: 4px; }
+
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .stats span { font-size: 12px; color: var(--muted); }

@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien offline verfügbar machen.
 // Bei Änderungen an der App VERSION erhöhen, damit Handys die neue Version laden.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `kalorien-${VERSION}`;
 const ASSETS = [
   './',

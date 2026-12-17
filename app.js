@@ -621,6 +621,109 @@ function weightChart(points) {
     <p class="small muted" style="margin-top:6px"><span style="color:var(--accent)">━</span> Gewicht &nbsp; <span style="color:var(--protein)">┅</span> 7-Tage-Schnitt</p>`;
 }
 
+/* ---------- Ernährungs-Statistik ---------- */
+
+function dayInfo(key) {
+  const g = state.profile;
+  const day = state.log[key];
+  const logged = !!(day && day.entries.length);
+  const burned = day ? day.workouts.reduce((s, w) => s + w.kcal, 0) : 0;
+  return { key, logged, t: logged ? dayTotals(day) : null, budget: g.kcal + (g.addWorkouts ? burned : 0) };
+}
+
+const proteinHit = (d) => d.logged && d.t.p >= state.profile.protein;
+const kcalHit = (d) => d.logged && Math.abs(d.t.kcal - d.budget) <= d.budget * 0.1;
+
+/** Tage in Folge mit erreichtem Proteinziel (heute zählt mit, wenn schon erreicht) */
+function proteinStreak() {
+  let key = dayKey();
+  let streak = proteinHit(dayInfo(key)) ? 1 : 0;
+  for (let i = 0; i < 3650; i++) {
+    key = shiftKey(key, -1);
+    if (!proteinHit(dayInfo(key))) break;
+    streak++;
+  }
+  return streak;
+}
+
+function barChart(days, field, goal, color, hit) {
+  const W = 340, H = 150, L = 34, R = 8, T = 10, B = 20;
+  const vals = days.map((d) => (d.logged ? d.t[field] : 0));
+  const max = Math.max(goal * 1.25, ...vals) || 1;
+  const n = days.length;
+  const slot = (W - L - R) / n;
+  const bw = Math.max(slot * 0.7, 1);
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  const bars = days.map((d, i) => {
+    if (!d.logged) return '';
+    const v = d.t[field];
+    return `<rect x="${(L + i * slot + (slot - bw) / 2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - y(v)).toFixed(1)}" rx="${Math.min(bw / 3, 3).toFixed(1)}" fill="${color}" opacity="${hit(d) ? 1 : 0.35}"/>`;
+  }).join('');
+  const fmt = (k) => parseKey(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
+  return `
+    <svg class="bars" viewBox="0 0 ${W} ${H}">
+      <line class="grid" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>
+      <text class="axis" x="${L - 6}" y="${y(goal) + 4}" text-anchor="end">${de(goal)}</text>
+      <text class="axis" x="${L - 6}" y="${H - B + 4}" text-anchor="end">0</text>
+      ${bars}
+      <line class="goal" x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}"/>
+      <text class="axis" x="${L}" y="${H - 4}">${fmt(days[0].key)}</text>
+      <text class="axis" x="${W - R}" y="${H - 4}" text-anchor="end">${fmt(days[n - 1].key)}</text>
+    </svg>`;
+}
+
+function nutritionSection(range) {
+  const g = state.profile;
+  const today = dayKey();
+  // Abgeschlossene Tage: gestern bis vor `range` Tagen (heute ist noch nicht fertig)
+  const days = [];
+  for (let i = range; i >= 1; i--) days.push(dayInfo(shiftKey(today, -i)));
+  const L = days.filter((d) => d.logged);
+  const avg = (k) => (L.length ? L.reduce((s, d) => s + d.t[k], 0) / L.length : 0);
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const pHit = L.filter(proteinHit).length;
+  const kHit = L.filter(kcalHit).length;
+  const avgBudget = L.length ? L.reduce((s, d) => s + d.budget, 0) / L.length : g.kcal;
+  const streak = proteinStreak();
+
+  if (!L.length) {
+    return `
+      <div class="card">
+        <h3>Ernährung</h3>
+        <p class="empty">In diesem Zeitraum gibt es noch keine abgeschlossenen Tage mit Einträgen. Heute zählt erst ab morgen mit.</p>
+      </div>`;
+  }
+
+  return `
+    <div class="card">
+      <h3>Protein</h3>
+      <div class="stats" style="margin-bottom:12px">
+        <div><b style="color:var(--protein)">${pHit}/${L.length}</b><span>Tage Ziel erreicht</span></div>
+        <div><b>${r0(avg('p'))} g</b><span>Ø pro Tag (${pct(avg('p'), g.protein)} %)</span></div>
+        <div><b>${streak}${streak >= 3 ? ' 🔥' : ''}</b><span>Tage in Folge</span></div>
+      </div>
+      <div class="hitbar"><i style="width:${pct(pHit, L.length)}%"></i></div>
+      ${barChart(days, 'p', g.protein, 'var(--protein)', proteinHit)}
+      <p class="small muted">Ziel ${g.protein} g · Kräftige Balken = Ziel erreicht${pHit < L.length && L.length ? ` · an Fehltagen Ø ${r0(L.filter((d) => !proteinHit(d)).reduce((s, d) => s + (g.protein - d.t.p), 0) / (L.length - pHit))} g zu wenig` : ''}</p>
+    </div>
+
+    <div class="card">
+      <h3>Kalorien</h3>
+      <div class="stats" style="margin-bottom:12px">
+        <div><b>${de(r0(avg('kcal')))}</b><span>Ø kcal / Tag</span></div>
+        <div><b>${avg('kcal') - avgBudget >= 0 ? '+' : '−'}${de(Math.abs(r0(avg('kcal') - avgBudget)))}</b><span>Ø zum Ziel</span></div>
+        <div><b style="color:var(--accent)">${kHit}/${L.length}</b><span>im Ziel (±10 %)</span></div>
+      </div>
+      ${barChart(days, 'kcal', g.kcal, 'var(--accent)', kcalHit)}
+      <div class="macros" style="margin-top:4px">
+        <div class="macro"><div class="name">Ø Protein</div><div class="val">${r0(avg('p'))} / ${g.protein} g</div></div>
+        <div class="macro"><div class="name">Ø Kohlenh.</div><div class="val">${r0(avg('c'))} / ${g.carbs} g</div></div>
+        <div class="macro"><div class="name">Ø Fett</div><div class="val">${r0(avg('f'))} / ${g.fat} g</div></div>
+      </div>
+      <p class="small muted" style="margin-top:10px">Gezählt werden ${L.length} von ${range} Tagen mit Einträgen (ohne heute). Gemessen an deinen aktuellen Zielen.</p>
+    </div>`;
+}
+
 function renderWeight() {
   const today = dayKey();
   const todayEntry = state.weights.find((w) => w.date === today);
@@ -634,7 +737,14 @@ function renderWeight() {
     : null;
 
   view.innerHTML = `
-    <h1>Gewicht</h1>
+    <h1>Statistik</h1>
+    <div class="seg">
+      ${[7, 30, 90, 365].map((d) => `<button data-range="${d}" class="${d === ui.weightRange ? 'on' : ''}">${d === 365 ? '1 Jahr' : d + ' Tage'}</button>`).join('')}
+    </div>
+
+    ${nutritionSection(ui.weightRange)}
+
+    <h3 style="margin:20px 0 8px">Gewicht</h3>
     <div class="card">
       <div class="row">
         <div class="grow"><label for="w-date">Datum</label><input id="w-date" type="date" value="${today}" max="${today}"></div>
@@ -648,9 +758,6 @@ function renderWeight() {
         <div><b>${last ? de(last.kg, 1) : '–'}</b><span>Aktuell (kg)</span></div>
         <div><b>${avg.length ? de(avg[avg.length - 1].kg, 1) : '–'}</b><span>7-Tage-Schnitt</span></div>
         <div><b>${perWeek != null ? (perWeek > 0 ? '+' : '') + de(perWeek, 2) : '–'}</b><span>kg / Woche</span></div>
-      </div>
-      <div class="seg">
-        ${[7, 30, 90, 365].map((d) => `<button data-range="${d}" class="${d === ui.weightRange ? 'on' : ''}">${d === 365 ? '1 Jahr' : d + ' Tage'}</button>`).join('')}
       </div>
       ${weightChart(pts)}
     </div>
