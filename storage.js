@@ -167,6 +167,12 @@ export function upsertFood(food) {
     const existing = Object.values(state.foods).find((f) => f.barcode === food.barcode);
     if (existing) food.id = existing.id;
   }
+  if (food.ffId && !food.id) {
+    // Fast-Food-Gericht nur einmal unter „Meine“ speichern
+    const existing = Object.values(state.foods).find((f) => f.ffId === food.ffId);
+    if (existing) food.id = existing.id;
+  }
+  delete food.portion;
   if (!food.id) food.id = uid();
   const prev = state.foods[food.id] || {};
   state.foods[food.id] = { fav: false, lastUsed: 0, ...prev, ...food };

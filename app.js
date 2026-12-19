@@ -5,6 +5,7 @@ import {
   markBackup, requestPersistence,
 } from './storage.js';
 import { searchFoods, lookupBarcode } from './food-api.js';
+import { searchFastFood, FASTFOOD_DATE } from './fastfood.js';
 import { startScanner, stopScanner } from './scanner.js';
 import {
   $, $$, esc, r0, r1, num, de, parseKey, shiftKey, dateLabel, toast, openSheet, closeSheet,
@@ -564,11 +565,15 @@ function renderAdd() {
 }
 
 function foodRow(f, i) {
+  // Fast Food: Werte pro Portion zeigen (so steht es auch beim Restaurant)
+  const per = f.source === 'ff' && f.serving
+    ? (() => { const n = nutrition(f, f.serving); return `${r0(n.kcal)} kcal · P ${r1(n.p)} · K ${r1(n.c)} · F ${r1(n.f)} pro Portion (${f.serving} g)`; })()
+    : `${r0(f.kcal)} kcal · P ${r1(f.p)} · K ${r1(f.c)} · F ${r1(f.f)} /100 g`;
   return `
     <li>
       <button class="tap" data-food="${i}">
-        <div class="title">${esc(f.name)}</div>
-        <div class="sub num">${f.brand ? esc(f.brand) + ' · ' : ''}${r0(f.kcal)} kcal · P ${r1(f.p)} · K ${r1(f.c)} · F ${r1(f.f)} /100 g</div>
+        <div class="title">${f.source === 'ff' ? '<span class="badge ff">Fast Food</span> ' : ''}${esc(f.name)}</div>
+        <div class="sub num">${f.brand ? esc(f.brand) + ' · ' : ''}${per}</div>
       </button>
       ${f.id ? `<button class="star ${f.fav ? 'on' : ''}" data-fav="${f.id}" aria-label="Favorit">★</button>` : ''}
     </li>`;
@@ -603,35 +608,49 @@ function addMine(el) {
 function addSearch(el) {
   el.innerHTML = `
     <form id="sform" class="row" style="margin-bottom:12px">
-      <input id="q" type="search" enterkeyhint="search" placeholder="z. B. Skyr, Haferflocken…" value="${esc(ui.query)}" class="grow">
+      <input id="q" type="search" enterkeyhint="search" placeholder="z. B. Skyr, Long Chicken, Big Mac…" value="${esc(ui.query)}" class="grow">
       <button class="btn primary" type="submit">Suchen</button>
     </form>
     <div class="card" id="results"></div>
-    <p class="muted small">Daten von Open Food Facts. Werte immer kurz mit der Packung vergleichen.</p>`;
+    <p class="muted small">Supermarkt-Produkte von Open Food Facts – Werte kurz mit der Packung vergleichen. Fast Food: offizielle Angaben von Burger King und McDonald's (Stand ${FASTFOOD_DATE}), pro Portion.</p>`;
   const box = $('#results', el);
   const draw = () => {
-    if (ui.searching) return (box.innerHTML = '<div class="spinner"></div>');
-    if (!ui.results) return (box.innerHTML = '<p class="empty">Suche nach Produkten oder Marken.</p>');
-    if (!ui.results.length) return (box.innerHTML = '<p class="empty">Keine Treffer mit Nährwerten. Versuch einen anderen Begriff oder leg es unter „Neu“ an.</p>');
-    box.innerHTML = `<ul class="list">${ui.results.map(foodRow).join('')}</ul>`;
-    $$('[data-food]', box).forEach((b) => (b.onclick = () => portionSheet(ui.results[+b.dataset.food])));
+    const ff = ui.ffResults || [];
+    const off = ui.results || [];
+    const list = [...ff, ...off];
+    const bind = () => $$('[data-food]', box).forEach((b) => (b.onclick = () => portionSheet(list[+b.dataset.food])));
+    if (!ui.query && !ui.results) return (box.innerHTML = '<p class="empty">Suche nach Produkten, Marken oder Fast Food (z. B. „long chicken veggie“, „big mac“, „bk pommes“).</p>');
+    let html = list.length ? `<ul class="list">${list.map(foodRow).join('')}</ul>` : '';
+    if (ui.searching) html += '<div class="spinner"></div>';
+    else if (!list.length) html = '<p class="empty">Keine Treffer mit Nährwerten. Versuch einen anderen Begriff oder leg es unter „Neu“ an.</p>';
+    box.innerHTML = html;
+    bind();
+  };
+  $('#q', el).oninput = (e) => {
+    // Fast Food liegt lokal vor → Treffer schon beim Tippen
+    ui.query = e.target.value.trim();
+    ui.ffResults = ui.query.length >= 2 ? searchFastFood(ui.query) : [];
+    ui.results = null;
+    draw();
   };
   $('#sform', el).onsubmit = async (e) => {
     e.preventDefault();
     ui.query = $('#q', el).value.trim();
     if (!ui.query) return;
     $('#q', el).blur();
+    ui.ffResults = searchFastFood(ui.query);
     ui.searching = true;
     draw();
     try {
       ui.results = await searchFoods(ui.query);
     } catch (err) {
-      ui.results = null;
-      toast(navigator.onLine ? 'Suche fehlgeschlagen – nochmal versuchen' : 'Keine Internetverbindung');
+      ui.results = [];
+      if (!ui.ffResults.length) toast(navigator.onLine ? 'Suche fehlgeschlagen – nochmal versuchen' : 'Keine Internetverbindung');
     }
     ui.searching = false;
     if (ui.tab === 'add' && ui.addTab === 'search') draw();
   };
+  if (ui.query && !ui.ffResults) ui.ffResults = searchFastFood(ui.query);
   draw();
 }
 
