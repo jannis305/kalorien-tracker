@@ -572,8 +572,9 @@ function foodRow(f, i) {
   return `
     <li>
       <button class="tap" data-food="${i}">
-        <div class="title">${f.source === 'ff' ? '<span class="badge ff">Fast Food</span> ' : ''}${esc(f.name)}</div>
+        <div class="title">${f.source === 'ff' ? `<span class="badge ff${f.estimate ? ' est' : ''}">${f.estimate ? 'Schätzung' : 'Fast Food'}</span> ` : ''}${esc(f.name)}</div>
         <div class="sub num">${f.brand ? esc(f.brand) + ' · ' : ''}${per}</div>
+        ${f.estimate ? '<div class="sub">Keine offiziellen Werte – Hähnchen-Variante als Näherung. Menge in g selbst schätzen.</div>' : ''}
       </button>
       ${f.id ? `<button class="star ${f.fav ? 'on' : ''}" data-fav="${f.id}" aria-label="Favorit">★</button>` : ''}
     </li>`;
@@ -612,7 +613,7 @@ function addSearch(el) {
       <button class="btn primary" type="submit">Suchen</button>
     </form>
     <div class="card" id="results"></div>
-    <p class="muted small">Supermarkt-Produkte von Open Food Facts – Werte kurz mit der Packung vergleichen. Fast Food: offizielle Angaben von Burger King und McDonald's (Stand ${FASTFOOD_DATE}), pro Portion.</p>`;
+    <p class="muted small">Supermarkt-Produkte von Open Food Facts – Werte kurz mit der Packung vergleichen. Fast Food: offizielle Angaben von Burger King und McDonald's (pro Portion) sowie Schnitzery (pro 100 g), Stand ${FASTFOOD_DATE}.</p>`;
   const box = $('#results', el);
   const draw = () => {
     const ff = ui.ffResults || [];

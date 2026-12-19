@@ -341,6 +341,40 @@ const CHAINS = [
   },
 ];
 
+// Schnitzery veröffentlicht nur Werte pro 100 g und nur für die Hähnchen-Gerichte (schnitzery.de/products,
+// Stand 12/2026), keine Portionsgewichte. Plant-based-Varianten: SCHÄTZUNG = Werte des Hähnchen-Gegenstücks.
+// Format hier: [Name, Kategorie, kcal, Protein, Kohlenhydrate, Fett] pro 100 g, optional 7. Feld true = Schätzung.
+const SCHNITZERY = {
+  id: 'sz',
+  brand: 'Schnitzery',
+  alias: 'schnitzery schnitzerei schnitzel',
+  per100: true,
+  items: [
+    ["Schnitzery Bestseller","Bowl",257.2,7.77,17.59,17.28],
+    ["Schnitzery Classic","Bowl",259.9,7.1,14.78,18.94],
+    ["Schnitzery Spicy","Bowl",271.68,7.3,17.7,18.3],
+    ["Schnitzery Bowl","Bowl",275.45,9.04,17.05,19],
+    ["Schnitzel Bowl","Bowl",234.02,15.35,17.91,11],
+    ["Schnitzel 'n' Fries","Bowl",368.9,10.35,30.92,22.33],
+    ["Macaroni 'n' Cheese","Bowl",208.76,8.32,23.98,8.5],
+    ["Cheesy Fries","Bowl",460.51,6.7,33.98,32.85],
+    ["Schwrap","Wrap",243.53,11.01,25.57,10.5],
+    ["Burgery Bestseller","Burger",284.29,10.27,27,14.55],
+    ["Burgery Spicy","Burger",282.8,8.68,22.74,17.06],
+    ["Burgery Garlic Pam","Burger",285.31,11.53,24.66,15.23],
+    ["Plant-Based Schnitzery Bestseller","Plant-based",257.2,7.77,17.59,17.28,true],
+    ["Plant-Based Schnitzery Classic","Plant-based",259.9,7.1,14.78,18.94,true],
+    ["Plant-Based Schnitzery Spicy","Plant-based",271.68,7.3,17.7,18.3,true],
+    ["Plant-Based Schnitzery","Plant-based",275.45,9.04,17.05,19,true],
+    ["Plant-Based Schnitzel Bowl","Plant-based",234.02,15.35,17.91,11,true],
+    ["Plant-Based Schnitzel'n'Fries","Plant-based",368.9,10.35,30.92,22.33,true],
+    ["Plant-Based Schwrap","Plant-based",243.53,11.01,25.57,10.5,true],
+    ["Plant-Based Bestseller Burgery","Plant-based",284.29,10.27,27,14.55,true],
+    ["Plant-Based Spicy Burgery","Plant-based",282.8,8.68,22.74,17.06,true],
+    ["Plant-Based Garlic Pam Burgery","Plant-based",285.31,11.53,24.66,15.23,true],
+  ],
+};
+
 // Suchtext vereinheitlichen: klein, ohne ®/™/Akzente, Bindestriche → Leerzeichen
 function norm(s) {
   return String(s)
@@ -358,27 +392,26 @@ const r3 = (n) => Math.round(n * 1000) / 1000;
 const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, '-');
 
 // Einmal aufbereiten: Werte pro 100 g für das Datenmodell, Portion als „serving“
-const INDEX = CHAINS.flatMap((ch) =>
-  ch.items.map(([name, cat, g, kcal, p, c, f]) => {
+const INDEX = [...CHAINS, SCHNITZERY].flatMap((ch) =>
+  ch.items.map((row) => {
+    const [name, cat] = row;
     const n = norm(name);
     const extra = VEGGIE.test(n) ? ' veggie vegan vegetarisch pflanzlich' : '';
-    return {
-      hay: `${n} ${norm(ch.alias)} ${norm(cat)}${extra}`,
-      nameN: n,
-      food: {
-        name,
-        brand: ch.brand,
-        ffId: `${ch.id}:${slug(name)}`,
-        // genug Nachkommastellen, damit 1 Portion exakt die offiziellen Werte ergibt
-        kcal: r3((kcal / g) * 100),
-        p: r3((p / g) * 100),
-        c: r3((c / g) * 100),
-        f: r3((f / g) * 100),
+    const food = { name, brand: ch.brand, ffId: `${ch.id}:${slug(name)}`, source: 'ff' };
+    if (ch.per100) {
+      // nur Werte pro 100 g bekannt, keine Portionsgröße
+      const [, , kcal, p, c, f, estimate] = row;
+      Object.assign(food, { kcal, p, c, f, serving: null });
+      if (estimate) food.estimate = true;
+    } else {
+      const [, , g, kcal, p, c, f] = row;
+      // genug Nachkommastellen, damit 1 Portion exakt die offiziellen Werte ergibt
+      Object.assign(food, {
+        kcal: r3((kcal / g) * 100), p: r3((p / g) * 100), c: r3((c / g) * 100), f: r3((f / g) * 100),
         serving: g,
-        portion: { kcal, p, c, f },
-        source: 'ff',
-      },
-    };
+      });
+    }
+    return { hay: `${n} ${norm(ch.alias)} ${norm(cat)}${extra}`, nameN: n, food };
   })
 );
 
