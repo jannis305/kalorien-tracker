@@ -1,13 +1,15 @@
 // Service Worker: App-Dateien offline verfügbar machen.
-// Bei Änderungen an der App VERSION erhöhen, damit Handys die neue Version laden.
-const VERSION = 'v3';
+// Bei Änderungen an der App VERSION erhöhen – die App zeigt dann „Neue Version verfügbar“.
+const VERSION = 'v4';
 const CACHE = `kalorien-${VERSION}`;
 const ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
+  'ui.js',
   'storage.js',
+  'strength.js',
   'food-api.js',
   'scanner.js',
   'manifest.webmanifest',
@@ -17,7 +19,13 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den HTTP-Cache, damit wirklich die neuen Dateien gespeichert werden
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
+  // Kein skipWaiting hier: die neue Version wartet, bis du im Hinweis auf „Aktualisieren“ tippst.
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'skipWaiting') self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
@@ -47,16 +55,19 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Eigene Dateien: Cache zuerst, im Hintergrund aktualisieren
+  // Eigene Dateien: aus dem Cache dieser Version (offline-fähig), sonst Netz
   if (url.origin === self.location.origin) {
     e.respondWith(
       caches.open(CACHE).then(async (cache) => {
         const hit = await cache.match(e.request, { ignoreSearch: true });
-        const net = fetch(e.request).then((res) => {
+        if (hit) return hit;
+        try {
+          const res = await fetch(e.request);
           if (res.ok) cache.put(e.request, res.clone());
           return res;
-        }).catch(() => hit);
-        return hit || net;
+        } catch {
+          return (await cache.match('index.html')) || Response.error();
+        }
       })
     );
   }

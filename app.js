@@ -1,12 +1,16 @@
 import {
   state, save, uid, dayKey, getDay, dayTotals, nutrition, upsertFood, setWeight,
   calcTargets, exportData, importData, resetAll, ACTIVITY, GOALS,
+  goalsFor, waterGoal, restSuggestion, carbsFor, estimateTDEE, shiftGoals, goalOffset,
+  markBackup, requestPersistence,
 } from './storage.js';
 import { searchFoods, lookupBarcode } from './food-api.js';
 import { startScanner, stopScanner } from './scanner.js';
+import {
+  $, $$, esc, r0, r1, num, de, parseKey, shiftKey, dateLabel, toast, openSheet, closeSheet,
+} from './ui.js';
+import { renderStrength, resetStrengthView } from './strength.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const view = $('#view');
 
 const MEALS = [
@@ -38,70 +42,18 @@ const ui = {
   draft: null, // Vorbelegung für "Neues Lebensmittel"
 };
 
-/* ---------- Helpers ---------- */
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-const r0 = (n) => Math.round(n);
-const r1 = (n) => Math.round(n * 10) / 10;
-const num = (v) => {
-  const n = parseFloat(String(v).replace(',', '.'));
-  return Number.isFinite(n) ? n : 0;
-};
-const de = (n, d = 0) => Number(n).toLocaleString('de-DE', { maximumFractionDigits: d, minimumFractionDigits: 0 });
-
 function defaultMeal() {
   const h = new Date().getHours();
   return h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 21 ? 'dinner' : 'snack';
 }
 
-function parseKey(key) {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-function shiftKey(key, days) {
-  const d = parseKey(key);
-  d.setDate(d.getDate() + days);
-  return dayKey(d);
-}
-function dateLabel(key) {
-  const today = dayKey();
-  if (key === today) return 'Heute';
-  if (key === shiftKey(today, -1)) return 'Gestern';
-  if (key === shiftKey(today, 1)) return 'Morgen';
-  return parseKey(key).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
-}
-
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => (t.hidden = true), 2200);
-}
-
-/* ---------- Bottom sheet ---------- */
-
-function openSheet(html, mount) {
-  const sheet = $('#sheet');
-  sheet.innerHTML = `<div class="grab"></div>${html}`;
-  sheet.hidden = false;
-  $('#sheet-backdrop').hidden = false;
-  mount?.(sheet);
-}
-function closeSheet() {
-  stopScanner();
-  $('#sheet').hidden = true;
-  $('#sheet-backdrop').hidden = true;
-  $('#sheet').innerHTML = '';
-}
 $('#sheet-backdrop').addEventListener('click', closeSheet);
 
 /* ---------- Navigation ---------- */
 
 function go(tab) {
   stopScanner();
+  if (tab === 'strength' && ui.tab === 'strength') resetStrengthView(); // erneutes Tippen → Übersicht
   ui.tab = tab;
   $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   render();
@@ -110,18 +62,93 @@ function go(tab) {
 $$('.tabbar button').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab)));
 
 function render() {
-  ({ today: renderToday, add: renderAdd, weight: renderWeight, settings: renderSettings })[ui.tab]();
+  ({
+    today: renderToday,
+    add: renderAdd,
+    strength: () => renderStrength(view, { ui, render }),
+    weight: renderWeight,
+    settings: renderSettings,
+  })[ui.tab]();
+}
+
+/* ---------- Backup ---------- */
+
+const DAY_MS = 864e5;
+
+function needsBackupReminder() {
+  const m = state.meta;
+  const hasData = Object.values(state.log).some((d) => d.entries?.length || d.lifts?.length) || state.weights.length;
+  if (!hasData) return false;
+  const since = Date.now() - (m.lastBackup || 0);
+  return since > 14 * DAY_MS && Date.now() > (m.backupSnooze || 0);
+}
+
+function backupAgeText() {
+  const t = state.meta.lastBackup;
+  if (!t) return 'noch nie';
+  const days = Math.floor((Date.now() - t) / DAY_MS);
+  return days === 0 ? 'heute' : days === 1 ? 'gestern' : `vor ${days} Tagen`;
+}
+
+/** Backup über das Teilen-Menü (iPhone: „In Dateien sichern“) oder als Download */
+async function doBackup() {
+  const name = `kalorien-backup-${dayKey()}.json`;
+  const blob = new Blob([exportData()], { type: 'application/json' });
+  const file = new File([blob], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Kalorien-Backup' });
+      markBackup();
+      toast('Backup gespeichert');
+      return true;
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') return false; // abgebrochen
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  markBackup();
+  toast('Backup heruntergeladen');
+  return true;
 }
 
 /* ---------- HEUTE ---------- */
 
+/** Proteinreiche eigene Lebensmittel, die die Lücke füllen (sortiert nach Protein pro kcal) */
+function proteinIdeas(missing) {
+  return Object.values(state.foods)
+    // mind. 8 g Protein/100 g und mind. 25 % der Kalorien aus Protein (Hafer, Nüsse etc. fallen raus)
+    .filter((f) => f.p >= 8 && f.kcal > 0 && (f.p * 4) / f.kcal >= 0.25)
+    .sort((a, b) => (b.p / b.kcal) - (a.p / a.kcal) || b.lastUsed - a.lastUsed)
+    .slice(0, 3)
+    .map((f) => {
+      let grams;
+      if (f.serving) {
+        const per = (f.p * f.serving) / 100;
+        grams = f.serving * Math.min(Math.max(Math.ceil(missing / per), 1), 3);
+      } else {
+        grams = Math.min(Math.max(Math.round(((missing / f.p) * 100) / 10) * 10, 30), 400);
+      }
+      return { food: f, grams, ...nutrition(f, grams) };
+    });
+}
+
 function renderToday() {
   const day = getDay(ui.date);
   const t = dayTotals(day);
-  const g = state.profile;
+  const p = state.profile;
+  const g = goalsFor(ui.date);
   const burned = day.workouts.reduce((s, w) => s + w.kcal, 0);
-  const credited = g.addWorkouts ? burned : 0;
+  const credited = p.addWorkouts ? burned : 0;
   const budget = g.kcal + credited;
+  const missingP = g.protein - t.p;
+  const ideas = missingP >= 10 ? proteinIdeas(missingP) : [];
+  const water = day.water || 0;
+  const wGoal = waterGoal();
+  const isToday = ui.date === dayKey();
   const left = budget - t.kcal;
   const pct = budget > 0 ? Math.min(t.kcal / budget, 1) : 0;
   const C = 2 * Math.PI * 52;
@@ -176,10 +203,16 @@ function renderToday() {
       <button class="icon-btn" id="next" aria-label="Nächster Tag">›</button>
     </div>
 
-    ${!g.setup ? `
+    ${!p.setup ? `
       <div class="card banner">
         <p><b>Willkommen!</b> Trag kurz deine Körperdaten ein, dann berechne ich dein Kalorienziel.</p>
         <button class="btn primary block" id="to-setup">Profil einrichten</button>
+      </div>` : ''}
+
+    ${isToday && needsBackupReminder() ? `
+      <div class="card banner">
+        <p><b>Zeit für ein Backup.</b> Letztes Backup: ${backupAgeText()}. Deine Daten liegen nur auf diesem Handy.</p>
+        <div class="row"><button class="btn primary grow" id="bk-now">Backup jetzt</button><button class="btn" id="bk-later">Später</button></div>
       </div>` : ''}
 
     <div class="card">
@@ -196,22 +229,64 @@ function renderToday() {
           </div>
         </div>
         <div class="kv grow">
+          ${g.type !== 'normal' ? `<span class="daytype ${g.type}">${g.type === 'rest' ? 'Ruhetag' : 'Trainingstag'}</span>` : ''}
           <span class="muted">Ziel</span><b>${de(g.kcal)}</b>
           <span class="muted">Gegessen</span><b>${de(r0(t.kcal))}</b>
-          <span class="muted">Training</span><b>${g.addWorkouts ? `+${de(r0(burned))}` : `<span class="muted" title="In der Aktivitätsstufe enthalten">${de(r0(burned))}*</span>`}</b>
+          <span class="muted">Training</span><b>${p.addWorkouts ? `+${de(r0(burned))}` : `<span class="muted" title="In der Aktivitätsstufe enthalten">${de(r0(burned))}*</span>`}</b>
         </div>
       </div>
+
+      <div class="pfocus ${missingP <= 0 ? 'done' : ''}">
+        <div class="row between">
+          <div>
+            <div class="pbig num">${missingP > 0 ? `Noch ${r0(missingP)} g Protein` : 'Proteinziel erreicht ✓'}</div>
+            <div class="small muted num">${r0(t.p)} von ${g.protein} g</div>
+          </div>
+          <div class="pring" style="--p:${Math.min(t.p / (g.protein || 1), 1) * 100}"></div>
+        </div>
+        ${ideas.length ? `
+          <div class="small muted" style="margin:10px 0 6px">Schnell auffüllen:</div>
+          <div class="chips">${ideas.map((x, i) => `<button class="chip idea" data-idea="${i}">${de(x.grams)} g ${esc(x.food.name)} <span class="muted">+${r0(x.p)} g · ${r0(x.kcal)} kcal</span></button>`).join('')}</div>` : ''}
+      </div>
+
       <div class="macros">
-        ${macro('Protein', 'c-p', t.p, g.protein)}
         ${macro('Kohlenhydr.', 'c-c', t.c, g.carbs)}
         ${macro('Fett', 'c-f', t.f, g.fat)}
+        ${macro('Protein', 'c-p', t.p, g.protein)}
       </div>
-      ${burned && !g.addWorkouts ? '<p class="small muted" style="margin:10px 0 0">* Training ist schon in deiner Aktivitätsstufe eingerechnet (änderbar im Profil).</p>' : ''}
+      ${burned && !p.addWorkouts ? '<p class="small muted" style="margin:10px 0 0">* Training ist schon in deiner Aktivitätsstufe eingerechnet (änderbar im Profil).</p>' : ''}
+      ${g.type === 'rest' ? '<p class="small muted" style="margin:10px 0 0">Ruhetag-Ziele aktiv. Sobald du ein Training oder eine Kraftübung einträgst, gelten die Trainingstag-Ziele.</p>' : ''}
+    </div>
+
+    <div class="card">
+      <div class="meal-head">
+        <div class="row"><h2>Wasser</h2><span class="sum num">${de(water / 1000, 2)} / ${de(wGoal / 1000, 2)} L${water >= wGoal ? ' ✓' : ''}</span></div>
+      </div>
+      <div class="macro"><div class="bar"><i class="c-w" style="width:${Math.min((water / wGoal) * 100, 100)}%"></i></div></div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn small" data-water="-250" aria-label="250 ml abziehen" ${water ? '' : 'disabled'}>−</button>
+        <button class="btn small grow" data-water="250">+ 250 ml</button>
+        <button class="btn small grow" data-water="500">+ 500 ml</button>
+        <button class="btn small grow" data-water="750">+ 750 ml</button>
+      </div>
     </div>
 
     ${meals}
     ${workouts}
   `;
+
+  $('#bk-now')?.addEventListener('click', async () => { if (await doBackup()) render(); });
+  $('#bk-later')?.addEventListener('click', () => { state.meta.backupSnooze = Date.now() + 3 * DAY_MS; save(); render(); });
+  $$('[data-idea]').forEach((b) => (b.onclick = () => {
+    const x = ideas[+b.dataset.idea];
+    portionSheet(x.food, { grams: x.grams });
+  }));
+  $$('[data-water]').forEach((b) => (b.onclick = () => {
+    day.water = Math.max(0, (day.water || 0) + Number(b.dataset.water));
+    save();
+    if (navigator.vibrate) navigator.vibrate(20);
+    render();
+  }));
 
   $('#prev').onclick = () => { ui.date = shiftKey(ui.date, -1); render(); };
   $('#next').onclick = () => { ui.date = shiftKey(ui.date, 1); render(); };
@@ -717,14 +792,15 @@ function weightChart(points) {
 /* ---------- Ernährungs-Statistik ---------- */
 
 function dayInfo(key) {
-  const g = state.profile;
+  const p = state.profile;
   const day = state.log[key];
-  const logged = !!(day && day.entries.length);
-  const burned = day ? day.workouts.reduce((s, w) => s + w.kcal, 0) : 0;
-  return { key, logged, t: logged ? dayTotals(day) : null, budget: g.kcal + (g.addWorkouts ? burned : 0) };
+  const goal = goalsFor(key);
+  const logged = !!(day && day.entries?.length);
+  const burned = day ? (day.workouts || []).reduce((s, w) => s + w.kcal, 0) : 0;
+  return { key, logged, goal, water: day?.water || 0, t: logged ? dayTotals(day) : null, budget: goal.kcal + (p.addWorkouts ? burned : 0) };
 }
 
-const proteinHit = (d) => d.logged && d.t.p >= state.profile.protein;
+const proteinHit = (d) => d.logged && d.t.p >= d.goal.protein;
 const kcalHit = (d) => d.logged && Math.abs(d.t.kcal - d.budget) <= d.budget * 0.1;
 
 /** Tage in Folge mit erreichtem Proteinziel (heute zählt mit, wenn schon erreicht) */
@@ -766,7 +842,6 @@ function barChart(days, field, goal, color, hit) {
 }
 
 function nutritionSection(range) {
-  const g = state.profile;
   const today = dayKey();
   // Abgeschlossene Tage: gestern bis vor `range` Tagen (heute ist noch nicht fertig)
   const days = [];
@@ -776,8 +851,11 @@ function nutritionSection(range) {
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const pHit = L.filter(proteinHit).length;
   const kHit = L.filter(kcalHit).length;
-  const avgBudget = L.length ? L.reduce((s, d) => s + d.budget, 0) / L.length : g.kcal;
+  const avgBudget = L.length ? L.reduce((s, d) => s + d.budget, 0) / L.length : state.profile.kcal;
   const streak = proteinStreak();
+  // Ø Ziele der geloggten Tage (mit Ruhetag-Zielen können sie je Tag unterschiedlich sein)
+  const gAvg = (k) => r0(L.length ? L.reduce((s, d) => s + d.goal[k], 0) / L.length : state.profile[k]);
+  const g = { protein: gAvg('protein'), kcal: gAvg('kcal'), carbs: gAvg('carbs'), fat: gAvg('fat') };
 
   if (!L.length) {
     return `
@@ -797,7 +875,7 @@ function nutritionSection(range) {
       </div>
       <div class="hitbar"><i style="width:${pct(pHit, L.length)}%"></i></div>
       ${barChart(days, 'p', g.protein, 'var(--protein)', proteinHit)}
-      <p class="small muted">Ziel ${g.protein} g · Kräftige Balken = Ziel erreicht${pHit < L.length && L.length ? ` · an Fehltagen Ø ${r0(L.filter((d) => !proteinHit(d)).reduce((s, d) => s + (g.protein - d.t.p), 0) / (L.length - pHit))} g zu wenig` : ''}</p>
+      <p class="small muted">Ziel ${g.protein} g · Kräftige Balken = Ziel erreicht${pHit < L.length && L.length ? ` · an Fehltagen Ø ${r0(L.filter((d) => !proteinHit(d)).reduce((s, d) => s + (d.goal.protein - d.t.p), 0) / (L.length - pHit))} g zu wenig` : ''}</p>
     </div>
 
     <div class="card">
@@ -813,7 +891,65 @@ function nutritionSection(range) {
         <div class="macro"><div class="name">Ø Kohlenh.</div><div class="val">${r0(avg('c'))} / ${g.carbs} g</div></div>
         <div class="macro"><div class="name">Ø Fett</div><div class="val">${r0(avg('f'))} / ${g.fat} g</div></div>
       </div>
-      <p class="small muted" style="margin-top:10px">Gezählt werden ${L.length} von ${range} Tagen mit Einträgen (ohne heute). Gemessen an deinen aktuellen Zielen.</p>
+      <p class="small muted" style="margin-top:10px">Gezählt werden ${L.length} von ${range} Tagen mit Einträgen (ohne heute). Gemessen an deinen aktuellen Zielen${state.profile.restDays ? ' (je nach Trainings- oder Ruhetag)' : ''}.</p>
+    </div>
+    ${waterSection(days)}`;
+}
+
+function waterSection(days) {
+  const W = days.filter((d) => d.water > 0);
+  if (!W.length) return '';
+  const goal = waterGoal();
+  const avg = W.reduce((s, d) => s + d.water, 0) / W.length;
+  const hit = W.filter((d) => d.water >= goal).length;
+  return `
+    <div class="card">
+      <h3>Wasser</h3>
+      <div class="stats">
+        <div><b>${de(avg / 1000, 1)} L</b><span>Ø pro Tag</span></div>
+        <div><b style="color:var(--water)">${hit}/${W.length}</b><span>Tage Ziel erreicht</span></div>
+        <div><b>${de(goal / 1000, 1)} L</b><span>Ziel</span></div>
+      </div>
+    </div>`;
+}
+
+/* ---------- Echter Bedarf (adaptiv) ---------- */
+
+function tdeeSection() {
+  const e = estimateTDEE(28);
+  const p = state.profile;
+  if (!e.ready) {
+    const need = [];
+    if (e.logged < 10) need.push(`${10 - e.logged} weitere Tage Essen eintragen`);
+    if (e.weighIns < 6) need.push(`${6 - e.weighIns}× wiegen`);
+    if (e.spanDays < 14 && e.weighIns >= 2) need.push('Wiegen über mind. 2 Wochen');
+    return `
+      <div class="card">
+        <h3>Dein echter Kalorienbedarf</h3>
+        <p class="small muted">Aus Essen und Gewichtsverlauf der letzten 4 Wochen berechne ich, wie viel du wirklich verbrauchst – genauer als jeder Rechner.</p>
+        <p class="small">Noch nötig: ${need.join(' · ') || 'etwas mehr Daten'}.</p>
+        <p class="small muted" style="margin:0">Bisher: ${e.logged} Tage mit Essen, ${e.weighIns}× gewogen (letzte 28 Tage).</p>
+      </div>`;
+  }
+  const offset = goalOffset(p.goal);
+  const target = Math.round((e.tdee + offset) / 10) * 10;
+  const delta = target - e.avgBudget;
+  const goalName = (GOALS.find((x) => x[0] === p.goal) || GOALS[1])[1];
+  const coverage = e.logged / e.windowDays;
+  return `
+    <div class="card">
+      <h3>Dein echter Kalorienbedarf</h3>
+      <div class="stats" style="margin-bottom:10px">
+        <div><b>${de(Math.round(e.tdee / 10) * 10)}</b><span>kcal / Tag Bedarf</span></div>
+        <div><b>${de(r0(e.avgIntake))}</b><span>Ø gegessen</span></div>
+        <div><b class="${e.slopeWeek >= 0 ? 'up' : 'down'}">${e.slopeWeek >= 0 ? '+' : '−'}${de(Math.abs(e.slopeWeek), 2)}</b><span>kg / Woche Trend</span></div>
+      </div>
+      <p class="small">Für „${esc(goalName)}“ empfehle ich <b>${de(target)} kcal</b> im Schnitt (aktuell Ø ${de(r0(e.avgBudget))} kcal Ziel${Math.abs(delta) >= 50 ? `, also ${delta > 0 ? '+' : '−'}${de(Math.abs(r0(delta)))} kcal` : ''}).</p>
+      ${Math.abs(delta) >= 50
+        ? `<button class="btn primary block" id="apply-tdee" data-delta="${r0(delta)}">Ziel um ${delta > 0 ? '+' : '−'}${de(Math.abs(r0(delta)))} kcal anpassen</button>`
+        : '<p class="small" style="color:var(--accent);margin:0">Dein Ziel passt bereits ✓</p>'}
+      <p class="small muted" style="margin:10px 0 0">Basis: ${e.logged} von 28 Tagen geloggt, ${e.weighIns}× gewogen. Bedarf = Ø gegessen − Gewichtstrend × 7.700 kcal/kg.
+      ${coverage < 0.8 ? ' <b>Tipp:</b> Je vollständiger du einträgst, desto genauer.' : ''} Protein und Fett bleiben gleich, nur die Kohlenhydrate ändern sich.</p>
     </div>`;
 }
 
@@ -878,6 +1014,7 @@ function renderWeight() {
     </div>
 
     ${nutritionSection(ui.weightRange)}
+    ${tdeeSection()}
     ${cardioSection(ui.weightRange)}
 
     <h3 style="margin:20px 0 8px">Gewicht</h3>
@@ -917,6 +1054,13 @@ function renderWeight() {
     render();
   };
   $$('[data-range]').forEach((b) => (b.onclick = () => { ui.weightRange = +b.dataset.range; render(); }));
+  $('#apply-tdee')?.addEventListener('click', (e) => {
+    const delta = Number(e.target.dataset.delta);
+    if (!confirm(`Kalorienziel um ${delta > 0 ? '+' : ''}${delta} kcal anpassen? Protein und Fett bleiben gleich.`)) return;
+    shiftGoals(delta);
+    toast('Ziel angepasst');
+    render();
+  });
   $$('[data-delw]').forEach((b) => (b.onclick = () => {
     state.weights = state.weights.filter((w) => w.date !== b.dataset.delw);
     save();
@@ -956,7 +1100,7 @@ function renderSettings() {
     </div>
 
     <div class="card stack">
-      <h3>Tagesziele</h3>
+      <h3 id="goals-title">${p.restDays ? 'Ziele an Trainingstagen' : 'Tagesziele'}</h3>
       <div><label for="g-kcal">Kalorien (kcal)</label><input id="g-kcal" type="number" inputmode="numeric" value="${p.kcal}"></div>
       <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
         <div><label for="g-p">Protein (g)</label><input id="g-p" type="number" inputmode="numeric" value="${p.protein}"></div>
@@ -964,13 +1108,35 @@ function renderSettings() {
         <div><label for="g-f">Fett (g)</label><input id="g-f" type="number" inputmode="numeric" value="${p.fat}"></div>
       </div>
       <p class="small muted" id="macro-check"></p>
+
+      <label class="row" style="color:var(--text);font-size:15px;align-items:flex-start">
+        <input id="s-rest" type="checkbox" ${p.restDays ? 'checked' : ''} style="flex:none;margin-top:1px">
+        <span>Andere Ziele an Ruhetagen<br><span class="small muted">Ruhetag = Tag ohne eingetragenes Training oder Kraftübung.</span></span>
+      </label>
+      <div id="rest-box" class="stack" ${p.restDays ? '' : 'hidden'}>
+        <h3 style="margin:6px 0 0">Ziele an Ruhetagen</h3>
+        <div><label for="r-kcal">Kalorien (kcal)</label><input id="r-kcal" type="number" inputmode="numeric" value="${p.rest?.kcal ?? ''}"></div>
+        <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+          <div><label for="r-p">Protein (g)</label><input id="r-p" type="number" inputmode="numeric" value="${p.rest?.protein ?? ''}"></div>
+          <div><label for="r-c">Kohlenh. (g)</label><input id="r-c" type="number" inputmode="numeric" value="${p.rest?.carbs ?? ''}"></div>
+          <div><label for="r-f">Fett (g)</label><input id="r-f" type="number" inputmode="numeric" value="${p.rest?.fat ?? ''}"></div>
+        </div>
+        <button class="btn small" id="rest-suggest">Vorschlag: −300 kcal aus Kohlenhydraten</button>
+      </div>
+
+      <div><label for="s-water">Wasserziel (Liter pro Tag)</label><input id="s-water" type="number" inputmode="decimal" step="0.25" value="${de(waterGoal() / 1000, 2).replace(',', '.')}"></div>
       <button class="btn primary block" id="save-goals">Speichern</button>
     </div>
 
     <div class="card stack">
-      <h3>Daten</h3>
-      <p class="small muted">Alles wird nur auf diesem Gerät gespeichert. Mach ab und zu ein Backup.</p>
-      <button class="btn block" id="export">Backup herunterladen</button>
+      <h3>Daten & Backup</h3>
+      <p class="small muted" style="margin:0">Alles wird nur auf diesem Gerät gespeichert.</p>
+      <div class="kv small" style="grid-template-columns:auto 1fr">
+        <span class="muted">Letztes Backup</span><b style="${needsBackupReminder() || !state.meta.lastBackup ? 'color:var(--carbs)' : ''}">${backupAgeText()}</b>
+        <span class="muted">Speicherschutz</span><b>${state.meta.persisted === true ? 'aktiv ✓' : state.meta.persisted === false ? 'nicht gewährt' : 'unbekannt'}</b>
+      </div>
+      ${state.meta.persisted !== true ? '<p class="small muted" style="margin:0">Tipp: Als App zum Homescreen hinzufügen, dann löscht das iPhone die Daten nicht automatisch.</p>' : ''}
+      <button class="btn block" id="export">Backup speichern</button>
       <button class="btn block" id="import">Backup wiederherstellen</button>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
       <button class="btn danger block" id="reset">Alle Daten löschen</button>
@@ -1015,26 +1181,46 @@ function renderSettings() {
     check();
     toast('Ziele berechnet – jetzt speichern');
   };
+  const fillRest = () => {
+    const sug = restSuggestion({ kcal: num($('#g-kcal').value), protein: num($('#g-p').value), fat: num($('#g-f').value) });
+    $('#r-kcal').value = sug.kcal;
+    $('#r-p').value = sug.protein;
+    $('#r-c').value = sug.carbs;
+    $('#r-f').value = sug.fat;
+  };
+  $('#s-rest').onchange = (e) => {
+    $('#rest-box').hidden = !e.target.checked;
+    $('#goals-title').textContent = e.target.checked ? 'Ziele an Trainingstagen' : 'Tagesziele';
+    if (e.target.checked && !$('#r-kcal').value) fillRest();
+  };
+  $('#rest-suggest').onclick = fillRest;
+
   $('#save-goals').onclick = () => {
+    const restDays = $('#s-rest').checked;
+    const water = num($('#s-water').value);
     Object.assign(state.profile, read(), {
       setup: true,
       kcal: r0(num($('#g-kcal').value)),
       protein: r0(num($('#g-p').value)),
       carbs: r0(num($('#g-c').value)),
       fat: r0(num($('#g-f').value)),
+      restDays,
+      waterGoal: water > 0 ? Math.round(water * 1000) : 0,
     });
+    if (restDays) {
+      if (!$('#r-kcal').value) fillRest();
+      state.profile.rest = {
+        kcal: r0(num($('#r-kcal').value)),
+        protein: r0(num($('#r-p').value)),
+        carbs: r0(num($('#r-c').value)),
+        fat: r0(num($('#r-f').value)),
+      };
+    }
     save();
     toast('Profil gespeichert');
   };
 
-  $('#export').onclick = () => {
-    const blob = new Blob([exportData()], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `kalorien-backup-${dayKey()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  $('#export').onclick = async () => { if (await doBackup()) render(); };
   $('#import').onclick = () => $('#import-file').click();
   $('#import-file').onchange = async (e) => {
     const file = e.target.files[0];
@@ -1073,6 +1259,38 @@ document.addEventListener('visibilitychange', () => {
   if (ui.tab === 'add' && ui.addTab === 'scan') render();
 });
 
+requestPersistence();
+
+/* ---------- Updates: Hinweis bei neuer Version ---------- */
+
+function showUpdateBanner(worker) {
+  const bar = $('#update-bar');
+  bar.hidden = false;
+  $('#update-btn').onclick = () => {
+    $('#update-btn').disabled = true;
+    worker.postMessage('skipWaiting');
+  };
+}
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return; // erste Installation: nicht neu laden
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(nw);
+      });
+    });
+    // Beim Zurückkehren in die App nach Updates suchen (Homescreen-Apps starten selten neu)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  }).catch((e) => console.warn('SW', e));
 }

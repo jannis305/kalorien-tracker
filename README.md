@@ -29,12 +29,22 @@ Danach startet die App wie eine normale App im Vollbild. Beim ersten Öffnen unt
 ## Updates einspielen
 
 Geänderte Dateien wieder per **Add file → Upload files** hochladen.
-Vorher in `sw.js` die Zeile `const VERSION = 'v1';` hochzählen (z. B. `'v2'`), damit die Handys die neue Version laden.
-Das Update erscheint dann nach ein- bis zweimal Öffnen der App.
+Vorher in `sw.js` die Zeile `const VERSION = 'v4';` hochzählen (z. B. `'v5'`).
+Die App zeigt dann oben **„Neue Version verfügbar → Aktualisieren“**.
 
 ## Funktionen
 
-- **Heute:** Kalorienring (übrig/drüber), Makro-Balken, 4 Mahlzeiten, Training. Mit ‹ › Tage wechseln. Eintrag antippen zum Ändern/Löschen.
+- **Heute:**
+  - Kalorienring (übrig/drüber), Makro-Balken, 4 Mahlzeiten, Training. Mit ‹ › Tage wechseln, Eintrag antippen zum Ändern/Löschen.
+  - *Protein-Fokus:* „Noch X g Protein“ und Vorschläge aus deinen proteinreichen Lebensmitteln (antippen = eintragen).
+  - *Wasser:* +250/500/750 ml, Ziel ca. 35 ml pro kg (im Profil änderbar).
+  - *Trainings-/Ruhetag:* Mit eigenen Ruhetag-Zielen zeigt die App, welche Ziele heute gelten.
+  - *Backup-Erinnerung:* nach 14 Tagen ohne Backup.
+- **Kraft:**
+  - Übungen (vorbelegt, eigene anlegbar) mit Sätzen aus kg × Wiederholungen. Das Satz-Fenster bleibt für den nächsten Satz offen und zeigt „Letztes Mal“.
+  - Rekorde (PR) werden markiert.
+  - *Fortschritt:* je Übung schwerster Satz, e1RM (geschätztes 1-Wdh.-Maximum) und Veränderung in 30 Tagen.
+  - *Detail:* Diagramm Top-Satz und e1RM, Volumen pro Einheit, kompletter Verlauf.
 - **Hinzufügen:**
   - *Meine:* gespeicherte Lebensmittel, Favoriten (★) oben
   - *Suche:* Open Food Facts
@@ -44,10 +54,12 @@ Das Update erscheint dann nach ein- bis zweimal Öffnen der App.
 - **Stats:** für 7/30/90 Tage oder 1 Jahr
   - *Protein:* an wie vielen Tagen das Ziel erreicht wurde, Ø pro Tag, Tage in Folge, Balkendiagramm
   - *Kalorien:* Ø kcal pro Tag, Abweichung zum Ziel, Tage im Ziel (±10 %), Ø Makros
+  - *Wasser:* Ø pro Tag, Tage mit erreichtem Ziel
+  - *Echter Kalorienbedarf:* aus Essen und Gewichtstrend der letzten 28 Tage (ab 10 Tagen mit Essen und 6× Wiegen über 2 Wochen), mit Vorschlag und Ein-Tipp-Anpassung des Ziels
   - *Cardio:* je Art (Laufen, Rad, …) Anzahl, Gesamt-km, Ø km/h (bei Laufen/Gehen auch Pace), bestes Tempo, längste Einheit
   - *Gewicht:* tägliches Wiegen, Diagramm mit 7-Tage-Schnitt, kg pro Woche
   - Gezählt werden nur abgeschlossene Tage mit Einträgen (ohne heute), gemessen an den aktuellen Zielen.
-- **Profil:** Ziel-Rechner (Mifflin-St Jeor), Ziele anpassen, Backup herunterladen/wiederherstellen.
+- **Profil:** Ziel-Rechner (Mifflin-St Jeor), Ziele für Trainings- und Ruhetage, Wasserziel, Backup speichern/wiederherstellen.
 
 ### Training und Kalorienziel
 
@@ -59,7 +71,9 @@ Wer lieber an Trainingstagen mehr essen will:
 
 ## Hinweise
 
-- **Backups:** Die Daten liegen nur im Browser des Handys. Wer Safari-Websitedaten löscht, verliert sie. Ab und zu unter Profil ein Backup herunterladen.
+- **Backups:** Die Daten liegen nur im Browser des Handys. Wer Safari-Websitedaten löscht, verliert sie.
+  - Die App bittet den Browser um dauerhaften Speicher und erinnert alle 14 Tage an ein Backup.
+  - Auf dem iPhone öffnet „Backup speichern“ das Teilen-Menü, dort **„In Dateien sichern“** wählen.
 - **Kamera:** Der Scanner braucht HTTPS. Mit GitHub Pages ist das automatisch erfüllt.
 - **Scanner-Technik:** Auf dem iPhone wird beim ersten Scan eine Scanner-Bibliothek (ZXing) geladen, danach geht es auch offline.
 - **Datenquelle:** Nährwerte von [Open Food Facts](https://openfoodfacts.org) (ODbL). Werte kurz mit der Packung vergleichen.
