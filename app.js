@@ -494,9 +494,12 @@ function portionSheet(food, opts = {}) {
         <input id="grams" type="number" inputmode="decimal" value="${start}">
       </div>
       <div class="chips">
-        ${quick.map((g) => `<button class="chip" data-g="${g}">${g === food.serving ? `${one} (${g} ${u})` : `${g} ${u}`}</button>`).join('')}
-        ${food.serving ? `<button class="chip" data-g="${food.serving * 2}">${two}</button>` : ''}
+        ${food.sizes
+          ? food.sizes.map(([l, g]) => `<button class="chip" data-g="${g}">${l} (ca. ${g} ${u})</button>`).join('')
+          : quick.map((g) => `<button class="chip" data-g="${g}">${g === food.serving ? `${one} (${g} ${u})` : `${g} ${u}`}</button>`).join('')
+            + (food.serving ? `<button class="chip" data-g="${food.serving * 2}">${two}</button>` : '')}
       </div>
+      ${food.sizeEstimate ? '<p class="muted small" style="margin:0">Größen geschätzt (Schnitzery nennt keine Gewichte) – Menge bei Bedarf anpassen.</p>' : ''}
       <div>
         <label>Mahlzeit</label>
         <div class="seg" id="meal-seg">
@@ -570,7 +573,9 @@ function renderAdd() {
 
 function foodRow(f, i) {
   // Fast Food: Werte pro Portion zeigen (so steht es auch beim Restaurant)
-  const per = f.source === 'ff' && f.serving
+  const per = f.sizes
+    ? f.sizes.map(([l, g]) => `${l} ${r0((f.kcal * g) / 100)} kcal · P ${r0((f.p * g) / 100)}`).join(' | ') + ` (ca. ${f.sizes.map((s) => s[1]).join('/')} g)`
+    : f.source === 'ff' && f.serving
     ? (() => { const n = nutrition(f, f.serving); return `${r0(n.kcal)} kcal · P ${r1(n.p)} · K ${r1(n.c)} · F ${r1(n.f)} pro ${f.kind === 'drink' ? 'Glas/Flasche' : 'Portion'} (${f.serving} ${f.unit || 'g'})`; })()
     : `${r0(f.kcal)} kcal · P ${r1(f.p)} · K ${r1(f.c)} · F ${r1(f.f)} /100 ${f.unit || 'g'}`;
   const badge = f.source !== 'ff' ? ''
@@ -579,7 +584,7 @@ function foodRow(f, i) {
     : '<span class="badge ff">Fast Food</span> ';
   const note = !f.estimate ? (f.calc ? 'Berechnet aus Alkoholgehalt und Zutaten.' : '')
     : f.kind === 'drink' ? 'Keine Herstellerangaben – Zuckergehalt geschätzt.'
-    : 'Keine offiziellen Werte – Hähnchen-Variante als Näherung. Menge in g selbst schätzen.';
+    : 'Keine offiziellen Werte – Hähnchen-Variante als Näherung.';
   return `
     <li>
       <button class="tap" data-food="${i}">

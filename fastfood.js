@@ -344,6 +344,9 @@ const CHAINS = [
 // Schnitzery veröffentlicht nur Werte pro 100 g und nur für die Hähnchen-Gerichte (schnitzery.de/products,
 // Stand 12/2026), keine Portionsgewichte. Plant-based-Varianten: SCHÄTZUNG = Werte des Hähnchen-Gegenstücks.
 // Format hier: [Name, Kategorie, kcal, Protein, Kohlenhydrate, Fett] pro 100 g, optional 7. Feld true = Schätzung.
+// Geschätzte Gewichte für Bowl-Größen (Normal = Mittel, XL = Groß). Mit Küchenwaage anpassbar.
+export const SZ_SIZES = { mittel: 450, gross: 650 };
+
 const SCHNITZERY = {
   id: 'sz',
   brand: 'Schnitzery',
@@ -478,6 +481,12 @@ const INDEX = [...CHAINS, SCHNITZERY, DRINKS].flatMap((ch) =>
       Object.assign(food, { kcal, p, c, f, serving: serving || null });
       if (estimate) food.estimate = true;
       if (calc) food.calc = true;
+      // Schnitzery-Bowls gibt es in „Normal“ und „XL“ – Gewichte nennt Schnitzery nicht (geschätzt)
+      if (ch.id === 'sz' && !/burgery|schwrap/i.test(name)) {
+        food.sizes = [['Mittel', SZ_SIZES.mittel], ['Groß', SZ_SIZES.gross]];
+        food.serving = SZ_SIZES.mittel;
+        food.sizeEstimate = true;
+      }
     } else {
       const [, , g, kcal, p, c, f] = row;
       // genug Nachkommastellen, damit 1 Portion exakt die offiziellen Werte ergibt
