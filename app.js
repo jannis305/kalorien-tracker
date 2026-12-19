@@ -478,11 +478,15 @@ function workoutSheet(workoutId) {
 function portionSheet(food, opts = {}) {
   let meal = opts.meal || ui.meal;
   const start = opts.grams ?? food.serving ?? 100;
-  const quick = [...new Set([food.serving, 50, 100, 150, 200, 250].filter(Boolean))].slice(0, 5);
+  const u = food.unit || 'g';
+  const drink = food.kind === 'drink';
+  const quick = [...new Set([food.serving, ...(drink ? [200, 330, 500] : [50, 100, 150, 200, 250])].filter(Boolean))].slice(0, 5);
+  const one = drink ? '1 Glas' : '1 Portion';
+  const two = drink ? '2 Gläser' : '2 Portionen';
 
   openSheet(`
     <h2>${esc(opts.title || food.name)}</h2>
-    <p class="muted small">${opts.title ? esc(food.name) + ' · ' : ''}${food.brand ? esc(food.brand) + ' · ' : ''}${r0(food.kcal)} kcal / 100 g</p>
+    <p class="muted small">${opts.title ? esc(food.name) + ' · ' : ''}${food.brand && !drink ? esc(food.brand) + ' · ' : ''}${r0(food.kcal)} kcal / 100 ${u}</p>
     <div class="preview" id="pv"></div>
     <div class="stack">
       <div>
@@ -490,8 +494,8 @@ function portionSheet(food, opts = {}) {
         <input id="grams" type="number" inputmode="decimal" value="${start}">
       </div>
       <div class="chips">
-        ${quick.map((g) => `<button class="chip" data-g="${g}">${g === food.serving ? `1 Portion (${g} g)` : `${g} g`}</button>`).join('')}
-        ${food.serving ? `<button class="chip" data-g="${food.serving * 2}">2 Portionen</button>` : ''}
+        ${quick.map((g) => `<button class="chip" data-g="${g}">${g === food.serving ? `${one} (${g} ${u})` : `${g} ${u}`}</button>`).join('')}
+        ${food.serving ? `<button class="chip" data-g="${food.serving * 2}">${two}</button>` : ''}
       </div>
       <div>
         <label>Mahlzeit</label>
@@ -567,14 +571,21 @@ function renderAdd() {
 function foodRow(f, i) {
   // Fast Food: Werte pro Portion zeigen (so steht es auch beim Restaurant)
   const per = f.source === 'ff' && f.serving
-    ? (() => { const n = nutrition(f, f.serving); return `${r0(n.kcal)} kcal · P ${r1(n.p)} · K ${r1(n.c)} · F ${r1(n.f)} pro Portion (${f.serving} g)`; })()
-    : `${r0(f.kcal)} kcal · P ${r1(f.p)} · K ${r1(f.c)} · F ${r1(f.f)} /100 g`;
+    ? (() => { const n = nutrition(f, f.serving); return `${r0(n.kcal)} kcal · P ${r1(n.p)} · K ${r1(n.c)} · F ${r1(n.f)} pro ${f.kind === 'drink' ? 'Glas/Flasche' : 'Portion'} (${f.serving} ${f.unit || 'g'})`; })()
+    : `${r0(f.kcal)} kcal · P ${r1(f.p)} · K ${r1(f.c)} · F ${r1(f.f)} /100 ${f.unit || 'g'}`;
+  const badge = f.source !== 'ff' ? ''
+    : f.estimate ? '<span class="badge ff est">Schätzung</span> '
+    : f.kind === 'drink' ? '<span class="badge ff drink">Getränk</span> '
+    : '<span class="badge ff">Fast Food</span> ';
+  const note = !f.estimate ? (f.calc ? 'Berechnet aus Alkoholgehalt und Zutaten.' : '')
+    : f.kind === 'drink' ? 'Keine Herstellerangaben – Zuckergehalt geschätzt.'
+    : 'Keine offiziellen Werte – Hähnchen-Variante als Näherung. Menge in g selbst schätzen.';
   return `
     <li>
       <button class="tap" data-food="${i}">
-        <div class="title">${f.source === 'ff' ? `<span class="badge ff${f.estimate ? ' est' : ''}">${f.estimate ? 'Schätzung' : 'Fast Food'}</span> ` : ''}${esc(f.name)}</div>
-        <div class="sub num">${f.brand ? esc(f.brand) + ' · ' : ''}${per}</div>
-        ${f.estimate ? '<div class="sub">Keine offiziellen Werte – Hähnchen-Variante als Näherung. Menge in g selbst schätzen.</div>' : ''}
+        <div class="title">${badge}${esc(f.name)}</div>
+        <div class="sub num">${f.brand && f.kind !== 'drink' ? esc(f.brand) + ' · ' : ''}${per}</div>
+        ${note ? `<div class="sub">${note}</div>` : ''}
       </button>
       ${f.id ? `<button class="star ${f.fav ? 'on' : ''}" data-fav="${f.id}" aria-label="Favorit">★</button>` : ''}
     </li>`;
@@ -609,11 +620,11 @@ function addMine(el) {
 function addSearch(el) {
   el.innerHTML = `
     <form id="sform" class="row" style="margin-bottom:12px">
-      <input id="q" type="search" enterkeyhint="search" placeholder="z. B. Skyr, Long Chicken, Big Mac…" value="${esc(ui.query)}" class="grow">
+      <input id="q" type="search" enterkeyhint="search" placeholder="z. B. Skyr, Big Mac, Gin Tonic…" value="${esc(ui.query)}" class="grow">
       <button class="btn primary" type="submit">Suchen</button>
     </form>
     <div class="card" id="results"></div>
-    <p class="muted small">Supermarkt-Produkte von Open Food Facts – Werte kurz mit der Packung vergleichen. Fast Food: offizielle Angaben von Burger King und McDonald's (pro Portion) sowie Schnitzery (pro 100 g), Stand ${FASTFOOD_DATE}.</p>`;
+    <p class="muted small">Supermarkt-Produkte von Open Food Facts – Werte kurz mit der Packung vergleichen. Fast Food: offizielle Angaben von Burger King und McDonald's (pro Portion) sowie Schnitzery (pro 100 g), Stand ${FASTFOOD_DATE}. Getränke: Bier/Cider laut Packung, Wein und Longdrinks berechnet (Alkohol hat Kalorien, aber keine Makros).</p>`;
   const box = $('#results', el);
   const draw = () => {
     const ff = ui.ffResults || [];

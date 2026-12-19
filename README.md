@@ -29,7 +29,7 @@ Danach startet die App wie eine normale App im Vollbild. Beim ersten Öffnen unt
 ## Updates einspielen
 
 Geänderte Dateien wieder per **Add file → Upload files** hochladen.
-Vorher in `sw.js` die Zeile `const VERSION = 'v6';` hochzählen (z. B. `'v7'`).
+Vorher in `sw.js` die Zeile `const VERSION = 'v7';` hochzählen (z. B. `'v8'`).
 Die App zeigt dann oben **„Neue Version verfügbar → Aktualisieren“**.
 
 ## Funktionen
@@ -47,7 +47,7 @@ Die App zeigt dann oben **„Neue Version verfügbar → Aktualisieren“**.
   - *Detail:* Diagramm Top-Satz und e1RM, Volumen pro Einheit, kompletter Verlauf.
 - **Hinzufügen:**
   - *Meine:* gespeicherte Lebensmittel, Favoriten (★) oben
-  - *Suche:* Open Food Facts, dazu ~320 Fast-Food-Gerichte von Burger King und McDonald's mit offiziellen Werten pro Portion (z. B. „long chicken veggie“, „big mac“, „bk pommes“). Dazu Schnitzery pro 100 g (offiziell nur für Hähnchen; Plant-based-Gerichte sind als „Schätzung“ markiert und nutzen die Werte der Hähnchen-Variante). Die Fast-Food-Suche geht auch offline. Datei: `fastfood.js`, Stand 12/2026.
+  - *Suche:* Open Food Facts, dazu ~320 Fast-Food-Gerichte von Burger King und McDonald's mit offiziellen Werten pro Portion (z. B. „long chicken veggie“, „big mac“, „bk pommes“). Dazu Schnitzery pro 100 g (offiziell nur für Hähnchen; Plant-based-Gerichte sind als „Schätzung“ markiert und nutzen die Werte der Hähnchen-Variante). Außerdem ~55 Getränke: Markenbiere, Radler, Cider und Softdrinks laut Packung (Open Food Facts), Wein, Sekt, Shots und Longdrinks berechnet aus Alkoholgehalt (Vol-% × 0,789 × 7 kcal) plus Zucker bzw. Mixer; Salitos/Desperados als Schätzung. Die Fast-Food-Suche geht auch offline. Datei: `fastfood.js`, Stand 12/2026.
   - *Scannen:* Barcode per Kamera
   - *Neu:* eigene Lebensmittel, z. B. Shakes oder Rezepte
 - **Cardio-Training:** Art wählen und zwei von Distanz, Dauer, Ø Tempo eingeben, der dritte Wert wird berechnet.

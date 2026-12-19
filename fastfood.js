@@ -375,6 +375,78 @@ const SCHNITZERY = {
   ],
 };
 
+// Getränke pro 100 ml: [Name, Kategorie, kcal, Protein, KH, Fett, Schätzung?, Portion ml, berechnet?]
+// - Markenbiere/Cider/Softdrinks: Packungswerte aus Open Food Facts (nur plausible Einträge)
+// - Wein, Sekt, Shots, Longdrinks: berechnet nach EU-Nährwertformel
+//   kcal = Vol-% × 0,789 g/ml × 7 kcal/g + Kohlenhydrate × 4 (trocken ≤ 4 g/l Zucker, Mixer aus Packungswerten)
+// - Salitos/Desperados: keine Herstellerangaben → Schätzung (5,9 % Vol., ~6 g Zucker/100 ml angenommen)
+// Alkohol liefert Kalorien, aber keine Makros – P/K/F ergeben deshalb nicht die ganzen kcal.
+const DRINKS = {
+  id: 'drink',
+  brand: 'Getränk',
+  alias: 'getraenk drink alkohol',
+  per100: true,
+  unit: 'ml',
+  items: [
+    ["Krombacher Pils","Bier Pils",38,0,2.4,0,false,500],
+    ["Beck's Pils","Bier Pils",38,0.35,2.2,0,false,500],
+    ["Jever Pilsener","Bier Pils",40,0,2.2,0,false,500],
+    ["Oettinger Pils","Bier Pils",40,0.5,2.8,0,false,500],
+    ["Heineken","Bier Lager",42,0,3.2,0,false,330],
+    ["Corona Extra","Bier Lager",42,0.3,3.9,0,false,355],
+    ["Hacker-Pschorr Helles","Bier Helles",39,0,2.4,0,false,500],
+    ["Tegernseer Hell","Bier Helles",43,0.4,2.4,0,false,500],
+    ["Paulaner Weißbier","Bier Weizen Weissbier",42,0,3.2,0,false,500],
+    ["Erdinger Weißbier","Bier Weizen Weissbier",44,0.6,2.6,0,false,500],
+    ["Erdinger Alkoholfrei","Bier Weizen alkoholfrei",25,0.4,5.3,0.1,false,500],
+    ["Beck's Blue alkoholfrei","Bier alkoholfrei",25,0,5,0,false,330],
+    ["Krombacher Radler","Bier Radler",38,0,5.8,0,false,500],
+    ["Krombacher Radler alkoholfrei","Bier Radler alkoholfrei",27,0,6.3,0,false,500],
+    ["Paulaner Natur-Radler","Bier Radler",37,0,6,0,false,500],
+    ["Salitos Tequila","Bier Biermix",57,0.3,6,0,true,330],
+    ["Desperados","Bier Biermix",57,0.3,6,0,true,330],
+    ["Somersby Cider","Cider",57,0,7.7,0,false,330],
+    ["Hugo (Fertiggetränk)","Wein Spritz",66,0,6.7,0,false,200],
+    ["Rotwein trocken (0,2 l)","Wein",73.4,0.1,0.4,0,false,200,true],
+    ["Weißwein trocken (0,2 l)","Wein",67.9,0.1,0.4,0,false,200,true],
+    ["Weißwein halbtrocken (0,2 l)","Wein",66.8,0.1,1.5,0,false,200,true],
+    ["Rosé trocken (0,2 l)","Wein",67.9,0.1,0.4,0,false,200,true],
+    ["Weinschorle weiß (0,25 l, halb/halb)","Wein",33.9,0.1,0.2,0,false,250,true],
+    ["Prosecco (0,1 l)","Sekt",66.8,0.1,1.5,0,false,100,true],
+    ["Sekt halbtrocken (0,1 l)","Sekt",76.8,0.1,4,0,false,100,true],
+    ["Cuba Libre / Rum-Cola (4 cl + 200 ml)","Longdrink",69.5,0,8.83,0,false,240,true],
+    ["Rum-Cola Zero (4 cl + 200 ml)","Longdrink",34.8,0,0,0,false,240,true],
+    ["Rum-Fanta (4 cl + 200 ml)","Longdrink",61.2,0,6.67,0,false,240,true],
+    ["Whisky-Cola / Jacky-Cola (4 cl + 200 ml)","Longdrink",71.8,0,8.83,0,false,240,true],
+    ["Whisky-Cola Zero (4 cl + 200 ml)","Longdrink",37.1,0,0,0,false,240,true],
+    ["Whisky Ginger Ale (4 cl + 200 ml)","Longdrink",66.8,0,7.58,0,false,240,true],
+    ["Vodka-Energy / Vodka-Bull (4 cl + 250 ml)","Longdrink Wodka",68.2,0,9.48,0,false,290,true],
+    ["Vodka-O / Wodka-Orange (4 cl + 200 ml)","Longdrink Wodka",69.5,0.58,7.33,0,false,240,true],
+    ["Vodka-Lemon (4 cl + 200 ml)","Longdrink Wodka",67.9,0,8.25,0,false,240,true],
+    ["Vodka-Sprite (4 cl + 200 ml)","Longdrink Wodka",62,0,6.58,0,false,240,true],
+    ["Vodka-Cola (4 cl + 200 ml)","Longdrink Wodka",69.5,0,8.83,0,false,240,true],
+    ["Moscow Mule (4 cl Vodka + 200 ml Ginger)","Longdrink Wodka",64.5,0,7.58,0,false,240,true],
+    ["Gin Tonic (4 cl + 200 ml)","Longdrink",50.4,0,3.67,0,false,240,true],
+    ["Gin-Lemon (4 cl + 200 ml)","Longdrink",67.9,0,8.25,0,false,240,true],
+    ["Gin-Sprite (4 cl + 200 ml)","Longdrink",62,0,6.58,0,false,240,true],
+    ["Malibu-Maracuja (4 cl + 200 ml)","Longdrink",82.6,0.17,14.68,0,false,240,true],
+    ["Malibu-O (4 cl + 200 ml)","Longdrink",66.7,0.58,10.43,0,false,240,true],
+    ["Tequila Sunrise ohne Grenadine (4 cl + 150 ml O-Saft)","Longdrink",77.3,0.55,6.95,0,false,190,true],
+    ["Jägermeister-Energy / Jägerbomb (2 cl + 125 ml)","Longdrink",74.2,0,11.44,0,false,145,true],
+    ["Vodka (2 cl Shot)","Shot Schnaps Wodka",207.1,0,0,0,false,20,true],
+    ["Tequila (2 cl Shot)","Shot Schnaps",209.9,0,0,0,false,20,true],
+    ["Rum (2 cl Shot)","Shot Schnaps",207.1,0,0,0,false,20,true],
+    ["Gin (2 cl Shot)","Shot Schnaps",207.1,0,0,0,false,20,true],
+    ["Whisky (2 cl Shot)","Shot Schnaps",220.9,0,0,0,false,20,true],
+    ["Jägermeister (2 cl Shot)","Shot Schnaps Likoer",250.1,0,14.2,0,false,20,true],
+    ["Spezi / Cola-Mix","Softdrink",37,0,9.2,0,false,500],
+    ["Apfelschorle","Softdrink",26,0,6,0,false,500],
+    ["Orangensaft","Saft",42,0.7,8.8,0,false,200],
+    ["Red Bull","Energy",46,0,11,0,false,250],
+    ["Tonic Water","Softdrink",19,0,4.4,0,false,200],
+  ],
+};
+
 // Suchtext vereinheitlichen: klein, ohne ®/™/Akzente, Bindestriche → Leerzeichen
 function norm(s) {
   return String(s)
@@ -392,17 +464,20 @@ const r3 = (n) => Math.round(n * 1000) / 1000;
 const slug = (s) => norm(s).replace(/[^a-z0-9]+/g, '-');
 
 // Einmal aufbereiten: Werte pro 100 g für das Datenmodell, Portion als „serving“
-const INDEX = [...CHAINS, SCHNITZERY].flatMap((ch) =>
+const INDEX = [...CHAINS, SCHNITZERY, DRINKS].flatMap((ch) =>
   ch.items.map((row) => {
     const [name, cat] = row;
     const n = norm(name);
-    const extra = VEGGIE.test(n) ? ' veggie vegan vegetarisch pflanzlich' : '';
+    const extra = ch.id !== 'drink' && VEGGIE.test(n) ? ' veggie vegan vegetarisch pflanzlich' : '';
     const food = { name, brand: ch.brand, ffId: `${ch.id}:${slug(name)}`, source: 'ff' };
+    if (ch.unit) food.unit = ch.unit;
+    if (ch.id === 'drink') food.kind = 'drink';
     if (ch.per100) {
-      // nur Werte pro 100 g bekannt, keine Portionsgröße
-      const [, , kcal, p, c, f, estimate] = row;
-      Object.assign(food, { kcal, p, c, f, serving: null });
+      // Werte pro 100 g/ml; Portionsgröße nur, wenn bekannt
+      const [, , kcal, p, c, f, estimate, serving, calc] = row;
+      Object.assign(food, { kcal, p, c, f, serving: serving || null });
       if (estimate) food.estimate = true;
+      if (calc) food.calc = true;
     } else {
       const [, , g, kcal, p, c, f] = row;
       // genug Nachkommastellen, damit 1 Portion exakt die offiziellen Werte ergibt
@@ -419,9 +494,14 @@ const INDEX = [...CHAINS, SCHNITZERY].flatMap((ch) =>
 export function searchFastFood(query) {
   const words = norm(query).split(' ').filter(Boolean);
   if (!words.length) return [];
-  // Ab 4 Buchstaben auch mitten im Wort („nuggets“ → „McNuggets“)
-  const hit = (t, w) => t.startsWith(w) || (w.length >= 4 && t.includes(w));
+  // Ab 5 Buchstaben auch mitten im Wort („nuggets“ → „McNuggets“, aber „cola“ nicht → „Chocolate“)
+  const hit = (t, w) => t.startsWith(w) || (w.length >= 5 && t.includes(w));
   const wantsSauce = words.some((w) => /^(sauce|dip|dressing|ketchup|mayo)/.test(w));
+  // Umgangssprache: „wodka“ ↔ „vodka“, „bier“ findet alle Biere usw.
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === 'wodka') words[i] = 'vodka';
+    if (words[i] === 'weizenbier') words[i] = 'weizen';
+  }
   const hits = [];
   for (const it of INDEX) {
     const tokens = it.hay.split(' ');
